@@ -102,11 +102,21 @@ VPS 终端：
 sudo ngm web
 ```
 
-终端会显示地址与 64 位十六进制随机密钥。另开本机终端进行 SSH 转发：
+终端会显示地址、64 位十六进制随机密钥，以及可在电脑上执行的 SSH 转发命令。程序优先使用当前 SSH 连接中的公网服务端 IP；若网卡为私网地址，则通过 HTTPS 服务探测公网出口 IP（最多等待 3 秒）。检测失败时保留 `VPS_IP` 占位符，不影响控制台启动。转发端口跟随实际监听端口，SSH 端口优先从当前连接识别，默认 22。
+
+另开本机终端，复制启动提示中的命令，例如：
 
 ```bash
 ssh -N -L 18765:127.0.0.1:18765 root@VPS_IP
 ```
+
+NAT/EIP、多公网 IP、SSH 非 root 用户或跳板连接场景，可以显式指定生成命令所用的信息：
+
+```bash
+sudo ngm web --ssh-host 203.0.113.10 --ssh-user admin --ssh-port 2222
+```
+
+这些参数只控制 SSH 命令提示，不会修改 SSH 服务、登录权限或防火墙；公网出口 IP 不一定就是 SSH 入口，请核对。
 
 浏览器访问 `http://127.0.0.1:18765`，输入终端显示的密钥。这里的 HTTP 仅运行于本机回环地址，跨主机链路由 SSH 加密。当前版本有意只允许绑定回环 IP，不提供公网监听。
 
@@ -197,6 +207,8 @@ sudo ngm site remove app.other.com --delete-dns
 sudo ngm dns sync a.example.com --ip YOUR_PUBLIC_IP --proxied
 sudo ngm cert list
 sudo ngm cert renew
+# 使用 cert list 中的证书 ID，仅允许删除没有被站点引用的证书
+sudo ngm cert delete CERTIFICATE_ID
 sudo ngm timer install
 ```
 
@@ -251,7 +263,11 @@ audit.jsonl         操作时间、类型、成功状态，不记录凭据
 
 备份数据目录和 Nginx 配置时，应按照私钥、DNS 凭据的敏感级别保护备份。旧证书版本保留，当前没有自动垃圾回收。
 
+在 Web“SSL 证书”列表中可以查看每张证书的引用站点，并删除未被引用的证书。已停用的站点也算引用，前后端都会阻止删除仍被引用的证书。删除会移除管理记录、停止该证书的自动续期，并清理该证书的全部本机版本文件；全局续期定时任务和其他证书不受影响。这不是向 CA 吊销证书。若以后再次添加相关站点，程序可能重新申请证书。
+
 续期任务：
+
+自动续期默认不启用，需要在 Web“系统设置”中点击“安装续期任务”，或执行 `ngm timer install`。Web 的“SSL 证书”和“系统设置”页面显示 systemd 实际状态、下次检查时间、上次触发时间和最近执行结果；点击刷新可以重新查询。安装成功后，无需保持 Web 控制台开启。
 
 ```bash
 systemctl status ngm-renew.timer

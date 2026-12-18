@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,9 @@ var static embed.FS
 type Options struct {
 	Listen       string
 	Idle, MaxAge time.Duration
+	SSHHost      string
+	SSHUser      string
+	SSHPort      int
 }
 type Job struct {
 	ID       string     `json:"id"`
@@ -55,6 +59,13 @@ type console struct {
 }
 
 func Serve(ctx context.Context, m *manager.Manager, opts Options, out io.Writer) error {
+	return serve(ctx, m, opts, out, manager.PublicIP)
+}
+
+func serve(ctx context.Context, m *manager.Manager, opts Options, out io.Writer, lookup func(context.Context) (string, error)) error {
+	if err := validateSSHOptions(opts); err != nil {
+		return err
+	}
 	host, _, err := net.SplitHostPort(opts.Listen)
 	if err != nil {
 		return err
@@ -73,9 +84,10 @@ func Serve(ctx context.Context, m *manager.Manager, opts Options, out io.Writer)
 	defer ln.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	key := manager.RandomKey()
+	command, note := sshHint(ctx, ln.Addr().String(), opts, os.Getenv("SSH_CONNECTION"), lookup)
 	now := time.Now()
 	c := &console{m: m, opts: opts, port: port, keyHash: sha256.Sum256([]byte(key)), started: now, lastActivity: now, done: make(chan struct{}), stop: make(chan struct{})}
-	fmt.Fprintf(out, "管理地址：http://%s\n临时密钥：%s\n空闲关闭：%s；最长开启：%s\n通过 SSH 转发访问，按 Ctrl+C 关闭。\n", ln.Addr(), key, opts.Idle, opts.MaxAge)
+	fmt.Fprintf(out, "管理地址：http://%s\n临时密钥：%s\n空闲关闭：%s；最长开启：%s\n\n在你的电脑上执行 SSH 转发命令：\n  %s\n然后在电脑浏览器打开：http://127.0.0.1:%s\n%s\n按 Ctrl+C 关闭控制台。\n", ln.Addr(), key, opts.Idle, opts.MaxAge, command, port, note)
 	srv := &http.Server{Handler: c, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -301,20 +313,21 @@ func (c *console) login(w http.ResponseWriter, r *http.Request) {
 }
 
 type actionInput struct {
-	Action      string            `json:"action"`
-	Name        string            `json:"name"`
-	Profile     manager.Profile   `json:"profile"`
-	Default     bool              `json:"default"`
-	Settings    manager.Settings  `json:"settings"`
-	Site        manager.SiteInput `json:"site"`
-	Domain      string            `json:"domain"`
-	ProfileName string            `json:"profile_name"`
-	IP          string            `json:"ip"`
-	Proxied     bool              `json:"proxied"`
-	Enabled     bool              `json:"enabled"`
-	DeleteDNS   bool              `json:"delete_dns"`
-	Force       bool              `json:"force"`
-	Install     bool              `json:"install"`
+	Action        string            `json:"action"`
+	Name          string            `json:"name"`
+	Profile       manager.Profile   `json:"profile"`
+	Default       bool              `json:"default"`
+	Settings      manager.Settings  `json:"settings"`
+	Site          manager.SiteInput `json:"site"`
+	Domain        string            `json:"domain"`
+	ProfileName   string            `json:"profile_name"`
+	IP            string            `json:"ip"`
+	Proxied       bool              `json:"proxied"`
+	Enabled       bool              `json:"enabled"`
+	DeleteDNS     bool              `json:"delete_dns"`
+	Force         bool              `json:"force"`
+	Install       bool              `json:"install"`
+	CertificateID string            `json:"certificate_id"`
 }
 
 func (c *console) action(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +354,8 @@ func (c *console) action(w http.ResponseWriter, r *http.Request) {
 		work = func(ctx context.Context) error { return c.m.IssueCertificate(ctx, in.ProfileName, in.Domain, in.Force) }
 	case "cert.renew":
 		work = c.m.Renew
+	case "cert.delete":
+		work = func(ctx context.Context) error { return c.m.DeleteCertificate(ctx, in.CertificateID) }
 	case "dns.sync":
 		work = func(ctx context.Context) error { return c.m.SyncDNS(ctx, in.ProfileName, in.Domain, in.IP, in.Proxied) }
 	case "timer.install":

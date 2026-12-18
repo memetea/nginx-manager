@@ -539,10 +539,11 @@ func (m *Manager) InstallTimer(ctx context.Context) error {
 }
 
 type Snapshot struct {
-	Config         Config      `json:"config"`
-	State          State       `json:"state"`
-	Environment    Environment `json:"environment"`
-	RecoveryNeeded bool        `json:"recovery_needed"`
+	Config         Config        `json:"config"`
+	State          State         `json:"state"`
+	Environment    Environment   `json:"environment"`
+	RecoveryNeeded bool          `json:"recovery_needed"`
+	Renewal        RenewalStatus `json:"renewal"`
 }
 
 func (m *Manager) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -553,5 +554,5 @@ func (m *Manager) Snapshot(ctx context.Context) (Snapshot, error) {
 	for name, p := range c.Profiles {
 		c.Profiles[name] = p.Redacted()
 	}
-	return Snapshot{Config: c, State: st, Environment: Detect(ctx, m.Runner), RecoveryNeeded: m.pending() != nil}, nil
+	return Snapshot{Config: c, State: st, Environment: Detect(ctx, m.Runner), RecoveryNeeded: m.pending() != nil, Renewal: DetectRenewal(ctx, m.Runner)}, nil
 }

@@ -3,7 +3,7 @@ const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 let csrf = '', snapshot = null, poller = null, latestJob = '', lastTouch = 0;
 const titles = {overview:'概览',sites:'站点管理',certs:'SSL 证书',dns:'DNS 配置',settings:'系统设置'};
-const actions = {'settings':'保存 ACME 设置','profile':'保存 DNS 配置','init':'初始化 Nginx','site.add':'应用站点','site.toggle':'更新站点状态','site.remove':'移除站点','cert.issue':'申请证书','cert.renew':'检查证书续期','dns.sync':'同步 DNS','timer.install':'安装续期任务','selinux.setup':'配置 SELinux','recover':'恢复配置','ip.detect':'检测公网 IP'};
+const actions = {'settings':'保存 ACME 设置','profile':'保存 DNS 配置','init':'初始化 Nginx','site.add':'应用站点','site.toggle':'更新站点状态','site.remove':'移除站点','cert.issue':'申请证书','cert.renew':'检查证书续期','cert.delete':'删除本机证书并停止其续期','dns.sync':'同步 DNS','timer.install':'安装续期任务','selinux.setup':'配置 SELinux','recover':'恢复配置','ip.detect':'检测公网 IP'};
 function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
 function notify(message,error=false){const n=$('#notice');n.textContent=message;n.className='notice'+(error?' danger':'');}
 async function api(path,data){
@@ -23,18 +23,31 @@ function view(name){$$('.view').forEach(e=>e.classList.toggle('hidden',e.id!=='v
 $$('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view));
 function badge(text,good){return el('span',text,'badge '+(good?'good':'bad'));}
 function date(text){return new Date(text).toLocaleString('zh-CN',{hour12:false});}
-function empty(tbody,count){if(!count){const tr=el('tr'),td=el('td','尚无记录。','empty');td.colSpan=5;tr.append(td);tbody.append(tr);}}
+function empty(tbody,count){if(!count){const tr=el('tr'),td=el('td','尚无记录。','empty');td.colSpan=tbody.closest('table').querySelectorAll('thead th').length;tr.append(td);tbody.append(tr);}}
 function cell(tr,node){const td=el('td');td.append(typeof node==='string'?document.createTextNode(node):node);tr.append(td);return td;}
 function button(text,fn,danger=false){const b=el('button',text,'secondary'+(danger?' text-danger':''));b.type='button';b.onclick=fn;return b;}
 function render(){
   const {config,state,environment:env}=snapshot;const sites=Object.values(state.sites),certs=Object.values(state.certificates),profiles=Object.entries(config.profiles);
+  const renewal=snapshot.renewal||{};
+  const renewalOK=renewal.known&&renewal.enabled&&renewal.active&&renewal.last_result!=='unknown';
+  $$('.renewal-badge').forEach(e=>{e.textContent=!renewal.known?'状态未知':!renewal.installed?'未安装':renewalOK?'已开启':'需要检查';e.className='badge renewal-badge '+(renewalOK?'good':'bad');});
+  $$('.renewal-message').forEach(e=>e.textContent=renewal.message||'尚未取得状态');
+  $$('.renewal-details').forEach(e=>{e.replaceChildren();const result=renewal.service_state==='activating'?'正在检查 / 续期':renewal.last_result==='unknown'?'无法查询':!renewal.last_result?'尚无执行记录':renewal.last_result==='success'&&renewal.exit_code==='0'?'成功（不代表每次都需签发新证书）':renewal.last_result+'，退出码 '+renewal.exit_code;[['下次检查（服务器时间）',renewal.next_check||'未安排'],['上次触发（服务器时间）',renewal.last_check||'尚未触发'],['最近执行结果',result]].forEach(([k,v])=>{const row=el('div');row.append(el('dt',k),el('dd',v));e.append(row);});});
   $('#stat-sites').textContent=sites.length;$('#stat-certs').textContent=certs.length;$('#stat-profiles').textContent=profiles.length;$('#site-count').textContent=sites.length+' 个站点';
-  const soon=certs.filter(c=>new Date(c.expires_at)-Date.now()<14*86400000).length;$('#cert-summary').textContent=soon?soon+' 张证书临近到期，请检查续期任务':'证书有效期自动检查';
+  const soon=certs.filter(c=>new Date(c.expires_at)-Date.now()<14*86400000).length;$('#cert-summary').textContent=soon?soon+' 张证书临近到期，请检查续期任务':renewalOK?'自动续期已开启':'请在 SSL 证书页检查自动续期状态';
   const status=$('#server-status');status.textContent=env.nginx_active?'● Nginx 运行中':'○ Nginx 未运行';status.className='badge '+(env.nginx_active?'good':'bad');$('#recovery').classList.toggle('hidden',!snapshot.recovery_needed);
   const dl=$('#environment');dl.replaceChildren();[['操作系统',env.name||env.os],['架构',env.arch],['包管理器',env.package_manager||'未识别'],['执行权限',env.root?'root':'普通用户（系统操作需要 root）'],['Nginx',env.nginx||'未安装'],['服务管理',env.systemd?'systemd':'未检测到 systemd']].forEach(([k,v])=>{const row=el('div');row.append(el('dt',k),el('dd',v));dl.append(row);});
   $$('.profile-select').forEach(s=>{const old=s.value;s.replaceChildren();for(const [name,p] of profiles){const o=el('option',name+' · '+p.zone);o.value=name;s.append(o);}if(profiles.some(([n])=>n===old))s.value=old;else s.value=config.default_profile;});
   const sr=$('#site-rows');sr.replaceChildren();sites.sort((a,b)=>a.domain.localeCompare(b.domain)).forEach(s=>{const tr=el('tr'),info=el('div');info.append(el('strong',s.domain),el('small',s.upstream));cell(tr,info);cell(tr,s.profile);cell(tr,badge(s.enabled?'已启用':'已停用',s.enabled));const ops=el('div');ops.append(button('编辑',()=>{const f=$('#site-form');f.elements.domain.value=s.domain;f.elements.upstream.value=s.upstream;f.elements.profile.value=s.profile;f.elements.websocket.checked=s.websocket;f.elements.skip_dns.checked=true;view('sites');f.scrollIntoView({behavior:'smooth',block:'start'});}),button(s.enabled?'停用':'启用',()=>submitAction({action:'site.toggle',domain:s.domain,enabled:!s.enabled})),button('移除',()=>{if(confirm('移除站点 '+s.domain+'？DNS 和共用证书将保留。'))submitAction({action:'site.remove',domain:s.domain});},true),button('连同 DNS 移除',()=>{if(confirm('移除 '+s.domain+'，并清理 ngm 创建且未被外部修改的 DNS 记录？'))submitAction({action:'site.remove',domain:s.domain,delete_dns:true});},true));cell(tr,ops);sr.append(tr);});empty(sr,sites.length);
-  const cr=$('#cert-rows');cr.replaceChildren();certs.forEach(c=>{const tr=el('tr');cell(tr,c.domains.join(' / '));cell(tr,c.profile);const td=cell(tr,date(c.expires_at));if(new Date(c.expires_at)<new Date())td.classList.add('text-danger');cell(tr,badge(c.ca.includes('staging')?'测试':'正式',!c.ca.includes('staging')));cr.append(tr);});empty(cr,certs.length);
+  const cr=$('#cert-rows');cr.replaceChildren();Object.entries(state.certificates).forEach(([id,c])=>{
+    const tr=el('tr');cell(tr,c.domains.join(' / '));cell(tr,c.profile);
+    const td=cell(tr,date(c.expires_at));if(new Date(c.expires_at)<new Date())td.classList.add('text-danger');
+    cell(tr,badge(c.ca.includes('staging')?'测试':'正式',!c.ca.includes('staging')));
+    const refs=sites.filter(s=>s.certificate===id).sort((a,b)=>a.domain.localeCompare(b.domain));
+    const usage=el('div');if(!refs.length)usage.append(el('span','未引用','muted'));else refs.forEach(s=>usage.append(el('div',s.domain+(s.enabled?'':'（已停用）'))));cell(tr,usage);
+    const remove=button('删除',()=>{if(confirm('删除证书 '+c.domains.join(' / ')+'？\n将永久删除本机该证书及其历史版本，并停止其自动续期。此操作不会向 CA 吊销证书，其他证书继续自动续期。'))submitAction({action:'cert.delete',certificate_id:id});},true);
+    remove.disabled=refs.length>0;remove.title=refs.length?'证书仍被站点引用，请先移除相关站点':'删除未引用证书并停止其续期';cell(tr,remove);cr.append(tr);
+  });empty(cr,certs.length);
   const pr=$('#profile-rows');pr.replaceChildren();profiles.forEach(([name,p])=>{const tr=el('tr');cell(tr,name+(name===config.default_profile?' · 默认':''));cell(tr,(p.provider==='alidns'?'阿里云':'Cloudflare')+' / '+p.zone);cell(tr,p.configured?'已保存 · 隐藏显示':'待配置');cell(tr,button('编辑',()=>{const f=$('#profile-form');f.elements.name.value=name;f.elements.provider.value=p.provider;f.elements.zone.value=p.zone;f.elements.zone_id.value=p.zone_id||'';f.elements.default.checked=name===config.default_profile;['token','access_key_id','access_key_secret','security_token'].forEach(n=>f.elements[n].value='');providerFields();f.scrollIntoView({behavior:'smooth'});}));pr.append(tr);});empty(pr,profiles.length);
   const dr=$('#dns-rows');dr.replaceChildren();const records=Object.values(state.dns);records.forEach(b=>{const tr=el('tr');cell(tr,b.record.name);cell(tr,b.record.type+' / '+b.record.content+(b.record.proxied?' · 代理':''));cell(tr,b.owned?'ngm 创建':'复用外部记录');dr.append(tr);});empty(dr,records.length);
   const settings=$('#settings-form');if(!settings.contains(document.activeElement)){settings.elements.email.value=config.email;settings.elements.accept_tos.checked=config.accept_tos;settings.elements.ca.value=config.acme_directory.includes('staging')?'staging':'production';}

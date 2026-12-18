@@ -33,6 +33,7 @@ const help = `ngm — Linux Nginx 管理工具
   cert issue example.com [--profile 名称] [--force]
                                     申请根域名及泛域名证书
   cert list                         查看证书
+  cert delete 证书ID                 删除未被站点引用的本机证书并停止其续期
   cert renew                        检查并续期到达生命周期 2/3 的证书
   site add 域名 --upstream http://127.0.0.1:9090 --ip 公网IP
            [--profile 名称] [--proxied] [--skip-dns] [--websocket]
@@ -234,6 +235,15 @@ func run() error {
 			return output(st.Certificates)
 		case "renew":
 			return m.Renew(ctx)
+		case "delete":
+			id, rest, err := arg(args[1:])
+			if err != nil {
+				return err
+			}
+			if len(rest) != 0 {
+				return fmt.Errorf("用法: ngm cert delete 证书ID")
+			}
+			return m.DeleteCertificate(ctx, id)
 		case "issue":
 			domain, rest, err := arg(args[1:])
 			if err != nil {
@@ -306,10 +316,13 @@ func run() error {
 		listen := f.String("listen", "127.0.0.1:18765", "仅支持回环地址")
 		idle := f.Duration("idle", 30*time.Minute, "空闲关闭时间")
 		maxAge := f.Duration("max-age", 2*time.Hour, "最长开启时间")
+		sshHost := f.String("ssh-host", "", "SSH 公网 IP，留空自动检测")
+		sshUser := f.String("ssh-user", "root", "SSH 登录用户名")
+		sshPort := f.Int("ssh-port", 0, "SSH 端口，0 表示从当前 SSH 连接检测或使用 22")
 		if err := parse(f, args); err != nil {
 			return err
 		}
-		return web.Serve(ctx, m, web.Options{Listen: *listen, Idle: *idle, MaxAge: *maxAge}, os.Stdout)
+		return web.Serve(ctx, m, web.Options{Listen: *listen, Idle: *idle, MaxAge: *maxAge, SSHHost: *sshHost, SSHUser: *sshUser, SSHPort: *sshPort}, os.Stdout)
 	default:
 		return fmt.Errorf("未知命令 %s；使用 ngm help 查看用法", cmd)
 	}

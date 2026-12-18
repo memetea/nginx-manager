@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -203,6 +204,52 @@ func TestShutdownRequiresAuthAndStopsAdmission(t *testing.T) {
 	}
 }
 
+func TestDeleteCertificateAPI(t *testing.T) {
+	c, key := fixture(t)
+	id := "0123456789abcdef01234567"
+	_, st, err := c.m.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Certificates[id] = manager.Certificate{ID: id, Directory: filepath.Join(c.m.Store.Dir, "certificates", id, "0123456789abcdef")}
+	if err = c.m.Store.SaveState(st); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"action":"cert.delete","certificate_id":"` + id + `"}`
+	if w := request(c, "POST", "/api/action", body, "", "", ""); w.Code != 401 {
+		t.Fatal("unauthenticated deletion accepted", w.Code)
+	}
+	session, csrf := login(t, c, key)
+	if w := request(c, "POST", "/api/action", body, session, "", ""); w.Code != 403 {
+		t.Fatal("deletion without CSRF accepted", w.Code)
+	}
+	w := request(c, "POST", "/api/action", body, session, csrf, "")
+	if w.Code != 202 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	c.mu.Lock()
+	done := c.done
+	c.mu.Unlock()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("deletion timeout")
+	}
+	_, st, err = c.m.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Certificates[id]; ok {
+		t.Fatal("certificate remained in renewal state")
+	}
+	w = request(c, "GET", "/api/jobs", "", session, "", "")
+	var jobs []Job
+	json.Unmarshal(w.Body.Bytes(), &jobs)
+	if len(jobs) != 1 || jobs[0].Status != "success" {
+		t.Fatal(w.Body.String())
+	}
+}
+
 type startWriter chan string
 
 func (w startWriter) Write(b []byte) (int, error) { w <- string(b); return len(b), nil }
@@ -214,7 +261,7 @@ func TestLiveServerLifecycle(t *testing.T) {
 	output := make(startWriter, 4)
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, c.m, Options{Listen: "127.0.0.1:0", Idle: time.Minute, MaxAge: time.Hour}, output)
+		done <- serve(ctx, c.m, Options{Listen: "127.0.0.1:0", Idle: time.Minute, MaxAge: time.Hour}, output, func(context.Context) (string, error) { return "203.0.113.10", nil })
 	}()
 	var started string
 	select {
@@ -228,6 +275,9 @@ func TestLiveServerLifecycle(t *testing.T) {
 	key := regexp.MustCompile(`[0-9a-f]{64}`).FindString(started)
 	if address == "" || key == "" {
 		t.Fatal("missing startup address/key")
+	}
+	if !strings.Contains(started, "ssh -N -L ") {
+		t.Fatal("missing SSH startup command")
 	}
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, Timeout: 3 * time.Second}

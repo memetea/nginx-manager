@@ -50,8 +50,9 @@
     </section>
 
     <section id="view-certs" class="view hidden">
+      <article class="panel"><div class="panel-heading"><h2>自动续期状态</h2><span class="badge renewal-badge">检测中</span></div><p class="muted fine renewal-message"></p><dl class="renewal-details"></dl><button class="secondary" data-action="timer.install">安装 / 启用自动续期</button></article>
       <article class="panel"><h2>申请泛域名证书</h2><p class="muted fine">同时包含指定域名和 *.域名。DNS-01 验证无需开放 80 端口。测试 CA 签发的证书不受浏览器信任。</p><form id="cert-form" class="form-grid"><label>证书域名<input name="domain" required placeholder="example.com"></label><label>DNS 配置<select name="profile_name" class="profile-select" required></select></label><div class="wide form-bottom"><label class="check"><input name="force" type="checkbox">强制重新签发（可能触发 CA 频率限制）</label><button type="submit" class="primary">申请证书 →</button></div></form></article>
-      <article class="panel"><div class="panel-heading"><h2>证书列表</h2><button class="secondary" data-action="cert.renew">检查并续期</button></div><div class="table-wrap"><table><thead><tr><th>覆盖域名</th><th>DNS 配置</th><th>到期时间</th><th>环境</th></tr></thead><tbody id="cert-rows"></tbody></table></div></article>
+      <article class="panel"><div class="panel-heading"><h2>证书列表</h2><button class="secondary" data-action="cert.renew">检查并续期</button></div><p class="muted fine">删除站点后证书会保留。未被任何站点引用的证书可删除，删除后清理本机文件并停止该证书续期；其他证书仍正常续期。此操作不会向 CA 吊销证书。</p><div class="table-wrap"><table><thead><tr><th>证书覆盖域名</th><th>DNS 配置</th><th>到期时间</th><th>环境</th><th>引用站点</th><th>操作</th></tr></thead><tbody id="cert-rows"></tbody></table></div></article>
     </section>
 
     <section id="view-dns" class="view hidden">
@@ -70,6 +71,7 @@
     </section>
 
     <section id="view-settings" class="view hidden">
+      <article class="panel"><div class="panel-heading"><h2>自动续期状态</h2><span class="badge renewal-badge">检测中</span></div><p class="muted fine renewal-message"></p><dl class="renewal-details"></dl></article>
       <article class="panel"><h2>ACME 证书设置</h2><form id="settings-form" class="form-grid"><label>联系邮箱<input name="email" required type="email" placeholder="admin@example.com"></label><label>签发环境<select name="ca"><option value="production">Let's Encrypt 正式环境</option><option value="staging">Let's Encrypt 测试环境</option></select></label><div class="wide form-bottom"><label class="check"><input name="accept_tos" type="checkbox" required>我已阅读并同意 <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener noreferrer">Let's Encrypt 服务条款</a></label><button type="submit" class="primary">保存设置</button></div></form></article>
       <div class="grid two"><article class="panel"><h2>Nginx 初始化</h2><p class="muted">使用系统包管理器安装 Nginx 并启用服务。已有安装时保留现有配置。</p><button class="secondary" data-action="init">安装 / 检查 Nginx</button></article><article class="panel"><h2>自动续期</h2><p class="muted">systemd 每天检查两次，到期前自动续期并加载配置。无需保持控制台开启。</p><button class="secondary" data-action="timer.install">安装续期任务</button></article><article class="panel"><h2>SELinux 适配</h2><p class="muted">Rocky / Alibaba Cloud Linux 启用 SELinux 时，为反向代理开启网络连接权限，并标记管理目录。</p><button class="secondary" data-action="selinux.setup">配置 SELinux 权限</button></article><article class="panel"><h2>配置恢复</h2><p class="muted">配置应用中断时，从事务记录恢复原配置。正常应用失败会自动尝试回滚。</p><button class="secondary" data-action="recover">恢复未完成事务</button></article></div>
     </section>
