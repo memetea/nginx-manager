@@ -57,7 +57,15 @@ func TestRealNginx(t *testing.T) {
 	defer cancel()
 	m, c, st, _ := nginxFixture(t)
 	prefix := t.TempDir()
-	os.MkdirAll(filepath.Join(prefix, "logs"), 0755)
+	// Keep the main configuration outside the *.conf include directory. Putting
+	// it there makes nginx load its own main directives inside the http block.
+	c.NginxConf = filepath.Join(prefix, "nginx.conf")
+	if err := m.Store.SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(prefix, "logs"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	m.Runner = prefixRunner{prefix: prefix}
 	main := fmt.Sprintf("worker_processes 1;\npid %s;\nerror_log %s;\nevents { worker_connections 128; }\nhttp {\n access_log off;\n include %s;\n}\n", strconv.Quote(filepath.Join(prefix, "nginx.pid")), strconv.Quote(filepath.Join(prefix, "error.log")), strconv.Quote(filepath.Join(c.IncludeDir, "*.conf")))
 	if err := os.WriteFile(c.NginxConf, []byte(main), 0644); err != nil {
