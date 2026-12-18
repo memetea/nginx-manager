@@ -13,7 +13,12 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./... -timeout 120s
       - run: node --check internal/web/static/app.js
-      - run: bash scripts/build.sh
+      - run: make build
+      - name: Verify staged installation
+        run: |
+          make install DESTDIR="$RUNNER_TEMP/ngm-package"
+          cmp dist/ngm-linux-amd64 "$RUNNER_TEMP/ngm-package/usr/local/bin/ngm"
+          "$RUNNER_TEMP/ngm-package/usr/local/bin/ngm" version
       - uses: actions/upload-artifact@v4
         with:
           name: linux-binaries

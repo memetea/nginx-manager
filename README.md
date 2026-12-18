@@ -32,12 +32,37 @@ Web 控制台由 `ngm web` 临时启动，在前台运行；每次启动生成�
 
 ## 构建与安装
 
-构建需要 Go 1.26 或更新版本，运行编译后的程序不需要 Go。
+构建需要 Go 1.26 或更新版本；使用 Make 命令还需要 GNU Make 和 Bash。运行编译后的程序不需要 Go。
 
 ```bash
 # Linux / macOS 构建 Linux 双架构文件
-bash scripts/build.sh
+make build
+
+# 在 Linux VPS 上安装当前架构的产物到 /usr/local/bin/ngm
+sudo make install
 ```
+
+先构建再安装，`make install` 不重复编译，也不需要 Go。可指定版本和安装目录：
+
+```bash
+make build VERSION=v0.1.0
+make install PREFIX="$HOME/.local"
+# 打包暂存，不修改系统目录
+make install DESTDIR=/tmp/ngm-package
+```
+
+构建无需 `sudo`；如果已经以 root 登录，直接运行 `make build` 和 `make install`。若 `which go` 能找到 Go，而 `sudo` 构建报“go: 未找到命令”，通常是 sudo 的 PATH 不包含 Go 安装目录。脚本会在 PATH 中找不到 Go 时尝试 `/usr/local/go/bin/go`，也可以显式指定：
+
+```bash
+go version
+make build GO=/usr/local/go/bin/go
+# 直接使用脚本时
+GO=/usr/local/go/bin/go bash scripts/build.sh
+```
+
+如果确实没有安装 Go，请按 [Go 官方安装说明](https://go.dev/doc/install) 安装 1.26 或更新版本，或者在另一台开发机编译后上传产物。
+
+原有 `bash scripts/build.sh`、`sudo bash scripts/install.sh` 仍可直接使用；安装脚本也支持 `PREFIX` 和 `DESTDIR` 环境变量。
 
 ```powershell
 # Windows PowerShell
