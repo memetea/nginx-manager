@@ -1,0 +1,6 @@
+/bin/
+/.cache/
+/dist/
+*.test
+*.exe
+/ngm-data/

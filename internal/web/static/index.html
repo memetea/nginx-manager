@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ngm · Nginx 管理</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<section id="login" class="login-wrap">
+  <form id="login-form" class="login-card">
+    <div class="brand-mark">n.</div><span class="eyebrow">NGINX MANAGER</span>
+    <h1>管理你的网站。</h1><p class="muted">输入启动终端中的临时密钥，进入本次管理会话。</p>
+    <label>临时密钥<input name="key" type="password" autocomplete="off" required autofocus placeholder="粘贴本次启动生成的密钥"></label>
+    <button type="submit" class="primary full">进入控制台 <span>→</span></button>
+    <p id="login-error" class="error" role="alert"></p><p class="footnote">仅在本次运行期间有效 · 通过 SSH 安全转发访问</p>
+  </form>
+</section>
+<div id="app" class="app hidden">
+  <aside>
+    <div class="brand"><div class="brand-mark small">n.</div><div>ngm<span>Nginx Manager</span></div></div>
+    <span class="nav-label">工作空间</span>
+    <nav>
+      <button data-view="overview" class="selected">◫ <span>概览</span></button>
+      <button data-view="sites">▤ <span>站点管理</span></button>
+      <button data-view="certs">◇ <span>SSL 证书</span></button>
+      <button data-view="dns">⌘ <span>DNS 配置</span></button>
+      <button data-view="settings">⚙ <span>系统设置</span></button>
+    </nav>
+    <div class="session-note"><span class="dot"></span> 临时管理会话<p>关闭终端或会话到期后，控制台自动退出。</p><div class="session-buttons"><button id="logout" class="quiet">退出登录 ↗</button><button id="shutdown" class="quiet text-danger">关闭控制台</button></div></div>
+  </aside>
+  <main>
+    <header><div><div class="eyebrow">YOUR SERVER, SIMPLIFIED</div><h1 id="page-title">概览</h1></div><div class="header-actions"><span id="server-status" class="badge">检测中</span><button id="refresh" class="secondary">↻ 刷新</button></div></header>
+    <div id="notice" class="notice hidden" role="status"></div>
+    <div id="recovery" class="notice danger hidden">发现中断的配置事务。请先恢复，再继续管理。 <button data-action="recover" class="secondary">恢复配置</button></div>
+
+    <section id="view-overview" class="view">
+      <div class="hero"><div><span class="eyebrow">服务器概况</span><h2>让每个域名，各就其位。</h2><p>统一管理反向代理、DNS 解析和 HTTPS 证书。</p></div><button class="primary" data-view="sites">＋ 添加站点</button></div>
+      <div class="stats"><article><span>托管站点</span><strong id="stat-sites">0</strong><small>本机管理的域名</small></article><article><span>SSL 证书</span><strong id="stat-certs">0</strong><small id="cert-summary">自动检查有效期</small></article><article><span>DNS 配置</span><strong id="stat-profiles">0</strong><small>Cloudflare / 阿里云</small></article></div>
+      <div class="grid two"><article class="panel"><div class="panel-heading"><h2>环境信息</h2><span class="tag">LOCAL</span></div><dl id="environment"></dl><p class="muted fine">网站访问需要公网入口，以及云安全组、系统防火墙放行 80/443。管理端口保持本机访问。</p></article><article class="panel"><h2>开始使用</h2><ol class="steps"><li>在系统设置中安装 Nginx，配置 ACME 邮箱。</li><li>添加 DNS 配置，指定域名区域与访问凭据。</li><li>添加域名和本机端口，自动配置 DNS 与 HTTPS。</li><li>安装自动续期任务，关闭控制台也能续期。</li></ol><button class="secondary" data-view="settings">打开系统设置 →</button></article></div>
+    </section>
+
+    <section id="view-sites" class="view hidden">
+      <article class="panel"><div class="panel-heading"><div><h2>添加 / 更新站点</h2><p class="muted fine">添加站点时自动申请或复用匹配证书；首次申请可能需要数分钟。</p></div></div>
+        <form id="site-form" class="form-grid">
+          <label>访问域名<input name="domain" required placeholder="a.example.com"></label>
+          <label>本机后端地址<input name="upstream" required value="http://127.0.0.1:9090" placeholder="http://127.0.0.1:9090"></label>
+          <label>DNS 配置<select name="profile" class="profile-select" required></select></label>
+          <label>公网 IP / EIP<div class="input-action"><input name="ip" placeholder="填写公网 IPv4 或 IPv6"><button type="button" id="detect-ip" class="secondary">检测</button></div></label>
+          <div class="check-row wide"><label><input name="proxied" type="checkbox">Cloudflare 代理</label><label><input name="websocket" type="checkbox">支持 WebSocket</label><label><input name="skip_dns" type="checkbox">保留 DNS，仅更新站点</label></div>
+          <div class="wide form-bottom"><span class="muted fine">后端限本机回环地址；DNS 区域必须由所选提供商托管。</span><button type="submit" class="primary">应用站点配置 →</button></div>
+        </form>
+      </article>
+      <article class="panel"><div class="panel-heading"><h2>站点列表</h2><span id="site-count" class="tag">0 个站点</span></div><div class="table-wrap"><table><thead><tr><th>域名 / 后端</th><th>DNS 配置</th><th>状态</th><th>操作</th></tr></thead><tbody id="site-rows"></tbody></table></div></article>
+    </section>
+
+    <section id="view-certs" class="view hidden">
+      <article class="panel"><h2>申请泛域名证书</h2><p class="muted fine">同时包含指定域名和 *.域名。DNS-01 验证无需开放 80 端口。测试 CA 签发的证书不受浏览器信任。</p><form id="cert-form" class="form-grid"><label>证书域名<input name="domain" required placeholder="example.com"></label><label>DNS 配置<select name="profile_name" class="profile-select" required></select></label><div class="wide form-bottom"><label class="check"><input name="force" type="checkbox">强制重新签发（可能触发 CA 频率限制）</label><button type="submit" class="primary">申请证书 →</button></div></form></article>
+      <article class="panel"><div class="panel-heading"><h2>证书列表</h2><button class="secondary" data-action="cert.renew">检查并续期</button></div><div class="table-wrap"><table><thead><tr><th>覆盖域名</th><th>DNS 配置</th><th>到期时间</th><th>环境</th></tr></thead><tbody id="cert-rows"></tbody></table></div></article>
+    </section>
+
+    <section id="view-dns" class="view hidden">
+      <article class="panel"><h2>DNS 提供商</h2><p class="muted fine">每个配置对应一个域名区域。Cloudflare 默认使用，阿里云 DNS 可单独选择。凭据保存在本机，页面不回显。</p>
+        <form id="profile-form" class="form-grid">
+          <label>配置名称<input name="name" required value="default" pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}"></label><label>DNS 提供商<select name="provider" id="provider"><option value="cloudflare">Cloudflare</option><option value="alidns">阿里云 DNS</option></select></label>
+          <label>域名区域<input name="zone" required placeholder="example.com"></label><label class="cf-field">Cloudflare Zone ID（可选）<input name="zone_id" placeholder="留空自动查询"></label>
+          <label class="cf-field wide">Cloudflare API Token<input name="token" type="password" autocomplete="new-password" placeholder="已有配置留空保留；需要 Zone:Read 与 DNS:Edit"></label>
+          <label class="ali-field hidden">AccessKey ID<input name="access_key_id" type="password" autocomplete="new-password"></label><label class="ali-field hidden">AccessKey Secret<input name="access_key_secret" type="password" autocomplete="new-password"></label><label class="ali-field wide hidden">STS Security Token（可选）<input name="security_token" type="password" autocomplete="new-password" placeholder="使用长期 AccessKey 时留空"></label>
+          <div class="wide form-bottom"><label class="check"><input name="default" type="checkbox" checked>设为默认配置</label><button type="submit" class="primary">保存 DNS 配置 →</button></div>
+        </form>
+      </article>
+      <article class="panel"><h2>已保存的配置</h2><div class="table-wrap"><table><thead><tr><th>名称</th><th>提供商 / 区域</th><th>凭据</th><th>操作</th></tr></thead><tbody id="profile-rows"></tbody></table></div></article>
+      <article class="panel"><h2>单独同步解析</h2><form id="dns-form" class="form-grid"><label>域名<input name="domain" required placeholder="a.example.com"></label><label>公网 IP<input name="ip" required placeholder="公网 IPv4 / IPv6"></label><label>DNS 配置<select name="profile_name" class="profile-select" required></select></label><div class="form-bottom"><label class="check"><input name="proxied" type="checkbox">Cloudflare 代理</label><button type="submit" class="secondary">同步解析</button></div></form><p class="muted fine">相同外部记录可复用，冲突记录不会自动覆盖。</p></article>
+      <article class="panel"><h2>已记录的解析</h2><div class="table-wrap"><table><thead><tr><th>域名</th><th>类型 / 内容</th><th>归属</th></tr></thead><tbody id="dns-rows"></tbody></table></div></article>
+    </section>
+
+    <section id="view-settings" class="view hidden">
+      <article class="panel"><h2>ACME 证书设置</h2><form id="settings-form" class="form-grid"><label>联系邮箱<input name="email" required type="email" placeholder="admin@example.com"></label><label>签发环境<select name="ca"><option value="production">Let's Encrypt 正式环境</option><option value="staging">Let's Encrypt 测试环境</option></select></label><div class="wide form-bottom"><label class="check"><input name="accept_tos" type="checkbox" required>我已阅读并同意 <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener noreferrer">Let's Encrypt 服务条款</a></label><button type="submit" class="primary">保存设置</button></div></form></article>
+      <div class="grid two"><article class="panel"><h2>Nginx 初始化</h2><p class="muted">使用系统包管理器安装 Nginx 并启用服务。已有安装时保留现有配置。</p><button class="secondary" data-action="init">安装 / 检查 Nginx</button></article><article class="panel"><h2>自动续期</h2><p class="muted">systemd 每天检查两次，到期前自动续期并加载配置。无需保持控制台开启。</p><button class="secondary" data-action="timer.install">安装续期任务</button></article><article class="panel"><h2>SELinux 适配</h2><p class="muted">Rocky / Alibaba Cloud Linux 启用 SELinux 时，为反向代理开启网络连接权限，并标记管理目录。</p><button class="secondary" data-action="selinux.setup">配置 SELinux 权限</button></article><article class="panel"><h2>配置恢复</h2><p class="muted">配置应用中断时，从事务记录恢复原配置。正常应用失败会自动尝试回滚。</p><button class="secondary" data-action="recover">恢复未完成事务</button></article></div>
+    </section>
+    <section class="panel activity"><div class="panel-heading"><h2>操作记录</h2><span class="muted fine">当前管理会话 · 后台自动更新</span></div><div id="jobs"><p class="empty">暂无操作，准备就绪。</p></div></section>
+    <footer>ngm <span>·</span> 临时控制台 <span>·</span> 网站由 Nginx 独立运行</footer>
+  </main>
+</div>
+</body></html>
